@@ -230,18 +230,25 @@ class Assistant(private val activity: ComponentActivity) {
             cam.setTorchMode(id, on)
             return if (on) "Torch on." else "Torch off."
         }
-        if (said == "open settings") return open(Intent(Settings.ACTION_SETTINGS), "settings")
-        if (said.startsWith("open ")) {
-            val name = said.removePrefix("open ").trim()
+        val ask = Regex("^(?:(?:hey |ok |okay )?shelele[, ]+)?(?:(?:can|could|will|would) (?:you |u )?)?(?:please )?(?:open|launch|start) (?:up )?(.+)$")
+        ask.matchEntire(said)?.let { match ->
+            fun plain(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+            val name = match.groupValues[1]
+                .replace(Regex("\\b(?:for me|please|the|my|app|application)\\b"), "").trim()
+            val wanted = plain(name)
+            if (wanted == "settings") return open(Intent(Settings.ACTION_SETTINGS), "settings")
             val pm = activity.packageManager
             val apps = pm.queryIntentActivities(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            val app = apps.firstOrNull { it.loadLabel(pm).toString().equals(name, true) }
-                ?: apps.firstOrNull { it.loadLabel(pm).toString().contains(name, true) }
-                ?: return "I couldn't find an app called $name."
-            val intent = pm.getLaunchIntentForPackage(app.activityInfo.packageName)
-                ?: return "I can't open $name."
-            return open(intent, app.loadLabel(pm).toString())
+            val app = apps.firstOrNull { plain(it.loadLabel(pm).toString()) == wanted }
+                ?: apps.firstOrNull { wanted.length > 2 && plain(it.loadLabel(pm).toString()).contains(wanted) }
+            if (app != null) {
+                val intent = pm.getLaunchIntentForPackage(app.activityInfo.packageName)
+                    ?: return "I can't open $name."
+                return open(intent, app.loadLabel(pm).toString())
+            }
+            // Only answer for short app-like requests; let the AI handle things like "start a story".
+            if (said.startsWith("open ")) return "I couldn't find an app called $name."
         }
         Regex("(?:call|dial) ([+0-9 ]{3,})").matchEntire(said)?.let {
             val number = it.groupValues[1].replace(" ", "")
