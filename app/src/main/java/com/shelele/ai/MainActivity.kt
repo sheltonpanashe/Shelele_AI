@@ -1,21 +1,31 @@
 package com.shelele.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -24,128 +34,114 @@ private val SurfaceDark = Color(0xFF111F32)
 private val Cyan = Color(0xFF48DFFF)
 
 class MainActivity : ComponentActivity() {
+    private lateinit var assistant: Assistant
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        assistant = Assistant(this)
         setContent {
-            SheleleDashboard()
+            MaterialTheme(colorScheme = darkColorScheme(
+                background = Background, surface = SurfaceDark, primary = Cyan)) {
+                SheleleDashboard(assistant)
+            }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        assistant.background()
+    }
+
+    override fun onDestroy() {
+        assistant.shutdown()
+        super.onDestroy()
     }
 }
 
 @Composable
-fun SheleleDashboard() {
+fun SheleleDashboard(a: Assistant) {
     var message by remember { mutableStateOf("") }
+    var settings by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val list = rememberLazyListState()
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) a.startConversation()
+        else a.fail("Microphone denied. Allow it in phone Settings > Apps > Shelele AI > Permissions.")
+    }
+    LaunchedEffect(a.chat.size) { if (a.chat.isNotEmpty()) list.animateScrollToItem(a.chat.size - 1) }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Background,
-            surface = SurfaceDark,
-            primary = Cyan
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Background)
-                .padding(22.dp)
-        ) {
-            Spacer(Modifier.height(24.dp))
-
-            Text(
-                "SHELELE",
-                color = Cyan,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-
-            Text(
-                "YOUR PERSONAL AI ASSISTANT",
-                color = Color.LightGray,
-                fontSize = 11.sp,
-                letterSpacing = 2.sp
-            )
-
-            Spacer(Modifier.height(45.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(150.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .background(SurfaceDark, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("S", color = Cyan, fontSize = 76.sp,
-                    fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding().padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("SHELELE", color = Cyan, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("YOUR PERSONAL AI ASSISTANT", color = Color.LightGray, fontSize = 11.sp, letterSpacing = 2.sp)
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            Text(
-                "Hello! I'm Shelele.",
-                color = Color.White,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                "Your intelligent assistant is getting ready.",
-                color = Color.LightGray,
-                fontSize = 14.sp
-            )
-
-            Spacer(Modifier.height(28.dp))
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = SurfaceDark
-                ),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Column(Modifier.padding(18.dp)) {
-                    Text("ASSISTANT STATUS", color = Cyan,
-                        fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Text("● Ready for activation",
-                        color = Color.White)
-                    Text("● Online AI: Not connected",
-                        color = Color.LightGray)
-                    Text("● Offline commands: Coming soon",
-                        color = Color.LightGray)
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            OutlinedTextField(
-                value = message,
-                onValueChange = { message = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Talk to Shelele...") },
-                trailingIcon = {
-                    IconButton(onClick = {
-                        message = ""
-                    }) {
-                        Icon(Icons.Default.Send, "Send",
-                            tint = Cyan)
-                    }
-                },
-                shape = RoundedCornerShape(18.dp)
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Button(
-                onClick = {},
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Cyan,
-                    contentColor = Background
-                )
-            ) {
-                Icon(Icons.Default.Mic, "Microphone")
-                Spacer(Modifier.width(8.dp))
-                Text("ACTIVATE SHELELE")
+            TextButton(onClick = { settings = true }) { Text("Settings") }
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.size(100.dp).align(Alignment.CenterHorizontally)
+            .background(if (a.mode == Mode.IDLE) SurfaceDark else Cyan, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text("S", color = if (a.mode == Mode.IDLE) Cyan else Background,
+                fontSize = 52.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
+            Column(Modifier.padding(14.dp)) {
+                Text(when (a.mode) {
+                    Mode.IDLE -> "● Ready"
+                    Mode.LISTENING -> "● Listening..."
+                    Mode.THINKING -> "● Thinking..."
+                    Mode.SPEAKING -> "● Speaking..."
+                }, color = Cyan, fontWeight = FontWeight.Bold)
+                Text(a.online, color = Color.LightGray, fontSize = 13.sp)
+                Text("Offline commands: say \"help\"", color = Color.LightGray, fontSize = 13.sp)
+                if (a.error.isNotEmpty()) Text(a.error, color = Color(0xFFFF8A80), fontSize = 13.sp)
             }
         }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
+            items(a.chat) {
+                Text((if (it.fromUser) "You: " else "Shelele: ") + it.text,
+                    color = if (it.fromUser) Color.LightGray else Color.White,
+                    modifier = Modifier.padding(vertical = 6.dp))
+            }
+        }
+        OutlinedTextField(value = message, onValueChange = { message = it },
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+            placeholder = { Text("Talk to Shelele...") },
+            trailingIcon = {
+                IconButton(onClick = {
+                    if (message.isNotBlank()) { a.send(message.trim()); message = "" }
+                }) { Icon(Icons.Default.Send, "Send", tint = Cyan) }
+            })
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = {
+            if (a.mode != Mode.IDLE) a.stop()
+            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED) a.startConversation()
+            else askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Background)) {
+            Icon(if (a.mode == Mode.IDLE) Icons.Default.Mic else Icons.Default.Stop, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (a.mode == Mode.IDLE) "ACTIVATE SHELELE" else "STOP")
+        }
+    }
+
+    if (settings) {
+        var url by remember { mutableStateOf(a.serverUrl) }
+        var token by remember { mutableStateOf(a.appToken) }
+        AlertDialog(onDismissRequest = { settings = false },
+            title = { Text("AI server") },
+            text = {
+                Column {
+                    OutlinedTextField(url, { url = it }, label = { Text("Worker address (https://)") }, singleLine = true)
+                    OutlinedTextField(token, { token = it }, label = { Text("App password") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = { TextButton(onClick = { a.save(url, token); settings = false }) { Text("Save and test") } })
     }
 }

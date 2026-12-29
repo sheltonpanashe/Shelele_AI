@@ -1,0 +1,264 @@
+package com.shelele.ai
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Bundle
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.DateFormat
+import java.util.Date
+import kotlin.concurrent.thread
+
+enum class Mode { IDLE, LISTENING, THINKING, SPEAKING }
+data class Line(val fromUser: Boolean, val text: String)
+
+class Assistant(private val activity: ComponentActivity) {
+    var mode by mutableStateOf(Mode.IDLE)
+    var online by mutableStateOf("Online AI: not set up (tap Settings)")
+    var error by mutableStateOf("")
+    val chat = mutableStateListOf<Line>()
+
+    private val prefs = activity.getSharedPreferences("shelele", Context.MODE_PRIVATE)
+    val serverUrl get() = prefs.getString("url", "") ?: ""
+    val appToken get() = prefs.getString("token", "") ?: ""
+
+    private val history = mutableListOf<Pair<String, String>>()
+    private var recognizer: SpeechRecognizer? = null
+    private var ttsReady = false
+    private var conversation = false
+    private var turn = 0
+
+    private val tts: TextToSpeech = TextToSpeech(activity) { ttsReady = it == TextToSpeech.SUCCESS }
+
+    init {
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) = activity.runOnUiThread { spoken(id) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) = activity.runOnUiThread { spoken(id) }
+        })
+        if (serverUrl.isNotBlank()) checkConnection()
+    }
+
+    fun save(url: String, token: String) {
+        prefs.edit().putString("url", url.trim()).putString("token", token.trim()).apply()
+        checkConnection()
+    }
+
+    fun checkConnection() {
+        if (!serverUrl.startsWith("https://")) {
+            online = "Online AI: enter an https:// server address"
+            return
+        }
+        online = "Online AI: checking..."
+        thread {
+            val result = runCatching { request(null) }
+            activity.runOnUiThread {
+                online = result.fold(
+                    { "Online AI: connected" },
+                    { "Online AI: disconnected (${it.message})" })
+            }
+        }
+    }
+
+    private fun request(body: JSONObject?): JSONObject {
+        val c = URL(serverUrl).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15000
+            c.readTimeout = 45000
+            c.setRequestProperty("Authorization", "Bearer $appToken")
+            if (body != null) {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            val code = c.responseCode
+            val stream = if (code < 400) c.inputStream else c.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            val json = runCatching { JSONObject(text) }.getOrNull()
+            if (code >= 400 || json == null) throw Exception(json?.optString("error").orEmpty().ifEmpty { "HTTP $code" })
+            return json
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun startConversation() {
+        stop()
+        conversation = true
+        listen()
+    }
+
+    /** Ends listening when the app is hidden, but lets "Opening ..." finish. */
+    fun background() {
+        conversation = false
+        if (mode != Mode.SPEAKING) stop()
+    }
+
+    fun stop() {
+        conversation = false
+        turn++
+        recognizer?.destroy()
+        recognizer = null
+        tts.stop()
+        mode = Mode.IDLE
+    }
+
+    private fun listen() {
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+            fail("No speech service found. Install or enable the Google app, or type instead.")
+            return
+        }
+        error = ""
+        recognizer?.destroy()
+        val r = SpeechRecognizer.createSpeechRecognizer(activity)
+        recognizer = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle?) {
+                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (heard.isNullOrBlank()) stop() else handle(heard)
+            }
+            override fun onError(code: Int) = fail(when (code) {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't hear anything. Tap to try again."
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech needs internet, or an offline language pack."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is missing."
+                else -> "Speech recognition error $code"
+            })
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(partial: Bundle?) {}
+            override fun onEvent(type: Int, params: Bundle?) {}
+        })
+        mode = Mode.LISTENING
+        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(
+            RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+    }
+
+    fun fail(message: String) {
+        stop()
+        error = message
+    }
+
+    fun send(text: String) {
+        stop()
+        handle(text)
+    }
+
+    private fun handle(text: String) {
+        error = ""
+        chat.add(Line(true, text))
+        val said = text.lowercase().trim().trimEnd('.', '?', '!')
+        if (said == "stop" || said == "goodbye") return stop()
+        val local = runCatching { offline(said) }.getOrElse { "I couldn't do that: ${it.message}" }
+        if (local != null) return reply(local)
+        if (!serverUrl.startsWith("https://")) return reply("I can't reach online AI yet. Add your server in Settings.")
+
+        mode = Mode.THINKING
+        val id = ++turn
+        history.add("user" to text)
+        val messages = JSONArray()
+        history.takeLast(12).forEach {
+            messages.put(JSONObject().put("role", it.first).put("content", it.second))
+        }
+        thread {
+            val result = runCatching { request(JSONObject().put("messages", messages)).getString("reply") }
+            activity.runOnUiThread {
+                if (id != turn) return@runOnUiThread
+                result.fold({
+                    online = "Online AI: connected"
+                    history.add("assistant" to it)
+                    reply(it)
+                }, {
+                    history.removeLastOrNull()
+                    online = "Online AI: disconnected"
+                    fail("AI request failed: ${it.message}")
+                })
+            }
+        }
+    }
+
+    private fun reply(text: String) {
+        chat.add(Line(false, text))
+        mode = Mode.SPEAKING
+        val id = (++turn).toString()
+        val ok = ttsReady && tts.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+        if (!ok) stop()
+    }
+
+    private fun spoken(id: String?) {
+        if (id != turn.toString() || mode != Mode.SPEAKING) return
+        if (conversation) listen() else mode = Mode.IDLE
+    }
+
+    /** Returns an answer for phone commands, or null to ask the online AI. */
+    private fun offline(said: String): String? {
+        if (said in listOf("what time is it", "what is the time", "what's the time", "time"))
+            return "It's " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
+        if (said in listOf("what is the date", "what's the date", "what day is it", "date"))
+            return "Today is " + DateFormat.getDateInstance(DateFormat.FULL).format(Date())
+        if (said.contains("battery") && said.split(" ").size <= 5) {
+            val b = activity.getSystemService(BatteryManager::class.java)
+            return "Battery is at ${b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent."
+        }
+        if (said in listOf("torch on", "torch off", "turn on the torch", "turn off the torch",
+                "flashlight on", "flashlight off", "turn on the flashlight", "turn off the flashlight")) {
+            val cam = activity.getSystemService(CameraManager::class.java)
+            val id = cam.cameraIdList.firstOrNull {
+                cam.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return "I can't find a torch on this phone."
+            val on = !said.contains("off")
+            cam.setTorchMode(id, on)
+            return if (on) "Torch on." else "Torch off."
+        }
+        if (said == "open settings") return open(Intent(Settings.ACTION_SETTINGS), "settings")
+        if (said.startsWith("open ")) {
+            val name = said.removePrefix("open ").trim()
+            val pm = activity.packageManager
+            val apps = pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            val app = apps.firstOrNull { it.loadLabel(pm).toString().equals(name, true) }
+                ?: apps.firstOrNull { it.loadLabel(pm).toString().contains(name, true) }
+                ?: return "I couldn't find an app called $name."
+            val intent = pm.getLaunchIntentForPackage(app.activityInfo.packageName)
+                ?: return "I can't open $name."
+            return open(intent, app.loadLabel(pm).toString())
+        }
+        Regex("(?:call|dial) ([+0-9 ]{3,})").matchEntire(said)?.let {
+            val number = it.groupValues[1].replace(" ", "")
+            return open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")), "the dialler")
+        }
+        if (said == "help") return "Try: what time is it, battery, torch on, open WhatsApp, or dial a number."
+        return null
+    }
+
+    private fun open(intent: Intent, name: String): String {
+        conversation = false
+        activity.startActivity(intent)
+        return "Opening $name."
+    }
+
+    fun shutdown() {
+        stop()
+        tts.shutdown()
+    }
+}
