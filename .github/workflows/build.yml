@@ -31,6 +31,14 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
 
+      - name: Restore signing key
+        env:
+          KEY: ${{ secrets.SHELELE_KEYSTORE }}
+        run: |
+          test -n "$KEY" || { echo "SHELELE_KEYSTORE secret is missing"; exit 1; }
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/shelele.keystore"
+          echo "SHELELE_KEYSTORE=$RUNNER_TEMP/shelele.keystore" >> "$GITHUB_ENV"
+
       - name: Build Shelele APK
         run: gradle --no-daemon --stacktrace assembleDebug
 

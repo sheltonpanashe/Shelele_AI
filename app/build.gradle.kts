@@ -39,3 +39,19 @@ android {
         jvmTarget = "17"
     }
 }
+
+android {
+    defaultConfig {
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+    }
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("SHELELE_KEYSTORE")?.let {
+                storeFile = file(it)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+}
