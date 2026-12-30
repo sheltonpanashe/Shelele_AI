@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,10 +138,11 @@ fun SheleleDashboard(a: Assistant) {
         var auto by remember { mutableStateOf(a.autoReply) }
         var allowed by remember { mutableStateOf(a.allowed) }
         var note by remember { mutableStateOf(a.note) }
+        var apps by remember { mutableStateOf(a.apps.split(",").toSet()) }
         AlertDialog(onDismissRequest = { messages = false },
             title = { Text("Messages") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     TextButton(onClick = {
                         context.startActivity(android.content.Intent(
                             android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -148,6 +151,14 @@ fun SheleleDashboard(a: Assistant) {
                         Text("Auto reply", Modifier.weight(1f))
                         Switch(auto, { auto = it })
                     }
+                    Text("Auto reply in:")
+                    listOf("whatsapp" to "WhatsApp", "sms" to "Messages (SMS)", "messenger" to "Messenger",
+                        "telegram" to "Telegram", "instagram" to "Instagram").forEach { (key, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(key in apps, { on -> apps = if (on) apps + key else apps - key })
+                            Text(label)
+                        }
+                    }
                     OutlinedTextField(allowed, { allowed = it },
                         label = { Text("Reply to (names, commas, or all)") })
                     OutlinedTextField(note, { note = it }, label = { Text("What to tell them") })
@@ -155,7 +166,7 @@ fun SheleleDashboard(a: Assistant) {
                 }
             },
             confirmButton = { TextButton(onClick = {
-                a.autoReply = auto; a.allowed = allowed; a.note = note; messages = false
+                a.autoReply = auto; a.allowed = allowed; a.note = note; a.apps = apps.joinToString(","); messages = false
             }) { Text("Save") } })
     }
 

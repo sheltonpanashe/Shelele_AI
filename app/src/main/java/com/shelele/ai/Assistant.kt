@@ -265,11 +265,45 @@ class Assistant(private val activity: ComponentActivity) {
     var allowed
         get() = prefs.getString("allowed", "").orEmpty()
         set(value) { prefs.edit().putString("allowed", value).apply() }
+    var apps
+        get() = prefs.getString("apps", "whatsapp,sms").orEmpty()
+        set(value) { prefs.edit().putString("apps", value).apply() }
     var note
         get() = prefs.getString("note", "").orEmpty()
         set(value) { prefs.edit().putString("note", value).apply() }
 
+    private fun call(said: String): String? {
+        val match = Regex("(?:(?:can|could|will) (?:you |u )?)?(?:please )?(?:call|phone|ring) (\\D+)")
+            .matchEntire(said) ?: return null
+        val wanted = match.groupValues[1].removeSuffix(" please").removePrefix("my ").trim()
+        val needed = arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.CALL_PHONE)
+        if (needed.any { activity.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            conversation = false
+            activity.requestPermissions(needed, 1)
+            return "Please allow contacts and phone calls, then ask me again."
+        }
+        val phone = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val columns = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+        val found = LinkedHashMap<String, String>()
+        activity.contentResolver.query(phone, columns, null, null, null)?.use {
+            while (it.moveToNext()) {
+                val name = it.getString(0) ?: continue
+                val number = it.getString(1) ?: continue
+                if (name.contains(wanted, true)) found.putIfAbsent(name, number)
+            }
+        }
+        val exact = found.keys.filter { it.trim().equals(wanted, true) }
+        val names = exact.ifEmpty { found.keys.toList() }
+        if (names.isEmpty()) return "I couldn't find $wanted in your contacts."
+        if (names.size > 1) return "I found ${names.take(4).joinToString(", ")}. Say call and the full name."
+        conversation = false
+        activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", found.getValue(names[0]), null)))
+        return "Calling ${names[0]}."
+    }
+
     private fun messageCommand(said: String): String? {
+        call(said)?.let { return it }
         if (Regex("(?:read|check)(?: me)?(?: my)?(?: new)? messages|(?:any )?new messages").matches(said)) {
             if (Inbox.messages.isEmpty()) return "I have no new messages. Check that notification access is on."
             return Inbox.messages.takeLast(5).joinToString(". ") { "${it.sender} says: ${it.text}" }
