@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         assistant = Assistant(this)
+        handleWake(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Background, surface = SurfaceDark, primary = Cyan)) {
@@ -50,8 +51,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleWake(intent)
+    }
+
+    private fun handleWake(intent: android.content.Intent) {
+        if (!intent.getBooleanExtra("wake", false)) return
+        intent.removeExtra("wake")
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) assistant.chat.clear()
+        overLockScreen(true)
+        assistant.wake()
+    }
+
+    private fun overLockScreen(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WakeService.sync(this)
+        runCatching { android.service.notification.NotificationListenerService.requestRebind(
+            android.content.ComponentName(this, MessageService::class.java)) }
+    }
+
     override fun onStop() {
         super.onStop()
+        overLockScreen(false)
         assistant.background()
     }
 
@@ -66,6 +95,7 @@ fun SheleleDashboard(a: Assistant) {
     var message by remember { mutableStateOf("") }
     var settings by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf(false) }
+    var control by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -80,10 +110,13 @@ fun SheleleDashboard(a: Assistant) {
                 Text("SHELELE", color = Cyan, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 Text("YOUR PERSONAL AI ASSISTANT", color = Color.LightGray, fontSize = 11.sp, letterSpacing = 2.sp)
             }
-            TextButton(onClick = { messages = true }) { Text("Messages") }
-            TextButton(onClick = { settings = true }) { Text("Settings") }
+            TextButton(onClick = { if (!context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) messages = true }) { Text("Messages") }
+            TextButton(onClick = { if (!context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) settings = true }) { Text("Settings") }
         }
-        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = {
+            if (context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
+                a.fail("Unlock your phone first.") else control = true
+        }) { Text("Voice, charger & permissions") }
         Box(Modifier.size(100.dp).align(Alignment.CenterHorizontally)
             .background(if (a.mode == Mode.IDLE) SurfaceDark else Cyan, CircleShape),
             contentAlignment = Alignment.Center) {
@@ -134,6 +167,8 @@ fun SheleleDashboard(a: Assistant) {
         }
     }
 
+    if (control) ControlDialog(a) { control = false }
+
     if (messages) {
         var auto by remember { mutableStateOf(a.autoReply) }
         var allowed by remember { mutableStateOf(a.allowed) }
@@ -156,7 +191,8 @@ fun SheleleDashboard(a: Assistant) {
                     Text("Auto reply in:")
                     listOf("whatsapp" to "WhatsApp", "sms" to "Messages (SMS)", "messenger" to "Messenger",
                         "facebook" to "Facebook", "facebooklite" to "Facebook Lite",
-                        "telegram" to "Telegram", "instagram" to "Instagram").forEach { (key, label) ->
+                        "telegram" to "Telegram", "instagram" to "Instagram",
+                        "other" to "All other messaging apps").forEach { (key, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(key in apps, { on -> apps = if (on) apps + key else apps - key })
                             Text(label)
@@ -171,6 +207,8 @@ fun SheleleDashboard(a: Assistant) {
                         Checkbox(mark, { mark = it })
                         Text("Mark replies as (Auto-reply)")
                     }
+                    Text("Recent auto-reply results:\n" + context.getSharedPreferences("shelele", 0)
+                        .getString("log", "").orEmpty().ifEmpty { "none yet" }, fontSize = 12.sp)
                     Text("Messages you auto-reply to are sent to your AI server.", fontSize = 12.sp)
                 }
             },

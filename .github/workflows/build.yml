@@ -39,6 +39,14 @@ jobs:
           echo "$KEY" | base64 -d > "$RUNNER_TEMP/shelele.keystore"
           echo "SHELELE_KEYSTORE=$RUNNER_TEMP/shelele.keystore" >> "$GITHUB_ENV"
 
+      - name: Download wake word model
+        run: |
+          curl -fsSL --retry 3 -o /tmp/model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q /tmp/model.zip -d /tmp
+          mkdir -p app/src/main/assets
+          mv /tmp/vosk-model-small-en-us-0.15 app/src/main/assets/model-en-us
+          echo en-us-0.15 > app/src/main/assets/model-en-us/uuid
+
       - name: Build Shelele APK
         run: gradle --no-daemon --stacktrace assembleDebug
 

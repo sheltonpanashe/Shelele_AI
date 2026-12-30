@@ -27,7 +27,13 @@ enum class Mode { IDLE, LISTENING, THINKING, SPEAKING }
 data class Line(val fromUser: Boolean, val text: String)
 
 class Assistant(private val activity: ComponentActivity) {
-    var mode by mutableStateOf(Mode.IDLE)
+    private val modeState = mutableStateOf(Mode.IDLE)
+    var mode: Mode
+        get() = modeState.value
+        set(value) {
+            modeState.value = value
+            WakeService.pause(value != Mode.IDLE)
+        }
     var online by mutableStateOf("Online AI: not set up (tap Settings)")
     var error by mutableStateOf("")
     val chat = mutableStateListOf<Line>()
@@ -42,7 +48,31 @@ class Assistant(private val activity: ComponentActivity) {
     private var conversation = false
     private var turn = 0
 
-    private val tts: TextToSpeech = TextToSpeech(activity) { ttsReady = it == TextToSpeech.SUCCESS }
+    private var pendingWake = false
+
+    private val tts: TextToSpeech = TextToSpeech(activity) {
+        ttsReady = it == TextToSpeech.SUCCESS
+        if (pendingWake) { pendingWake = false; wake() }
+    }
+
+    /** Called after the wake word: greet, then listen. */
+    fun wake() {
+        if (!ttsReady) { pendingWake = true; return }
+        stop()
+        conversation = true
+        applyVoice()
+        reply("Hi, how can I help?")
+    }
+
+    private fun applyVoice() {
+        val name = prefs.getString("voice", "")
+        runCatching { tts.voices?.firstOrNull { it.name == name }?.let { tts.voice = it } }
+    }
+
+    fun voices(): List<String> = runCatching {
+        val language = java.util.Locale.getDefault().language
+        tts.voices.orEmpty().filter { it.locale.language == language }.map { it.name }.sorted()
+    }.getOrDefault(emptyList())
 
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -168,7 +198,11 @@ class Assistant(private val activity: ComponentActivity) {
         error = ""
         chat.add(Line(true, text))
         val said = text.lowercase().trim().trimEnd('.', '?', '!')
+            .replace(Regex("^(?:hey |ok |okay )?(?:shelton|shelele)[, ]+"), "")
         if (said == "stop" || said == "goodbye") return stop()
+        val locked = activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        val sensitive = Regex("\\b(read|check|call|phone|ring|dial|open|launch|start|send|message|messages|text|reply|remind|auto|notifications?)\\b")
+        if (locked && sensitive.containsMatchIn(said)) return reply("Unlock your phone first.")
         val local = runCatching { offline(said) }.getOrElse { "I couldn't do that: ${it.message}" }
         if (local != null) return reply(local)
         if (!serverUrl.startsWith("https://")) return reply("I can't reach online AI yet. Add your server in Settings.")
@@ -201,6 +235,7 @@ class Assistant(private val activity: ComponentActivity) {
         chat.add(Line(false, text))
         mode = Mode.SPEAKING
         val id = (++turn).toString()
+        applyVoice()
         val ok = ttsReady && tts.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         if (!ok) stop()
     }
@@ -215,7 +250,7 @@ class Assistant(private val activity: ComponentActivity) {
         messageCommand(said)?.let { return it }
         if (said in listOf("what time is it", "what is the time", "what's the time", "time"))
             return "It's " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
-        if (said in listOf("what is the date", "what's the date", "what day is it", "date"))
+        if (said in listOf("what is today's date", "what's today's date", "what is the date", "what's the date", "what day is it", "date"))
             return "Today is " + DateFormat.getDateInstance(DateFormat.FULL).format(Date())
         if (said.contains("battery") && said.split(" ").size <= 5) {
             val b = activity.getSystemService(BatteryManager::class.java)
@@ -308,7 +343,58 @@ class Assistant(private val activity: ComponentActivity) {
         return "Calling ${names[0]}."
     }
 
+    private fun reminder(said: String): String? {
+        if (!said.startsWith("remind me")) return null
+        Regex("remind me (?:to |about )?(.+?) in (\\d+) (second|minute|hour)s?").matchEntire(said)?.let {
+            val (what, amount, unit) = it.destructured
+            val seconds = amount.toLong() * when (unit) { "hour" -> 3600; "minute" -> 60; else -> 1 }
+            if (seconds !in 1..86400) return "I can set reminders up to 24 hours."
+            conversation = false
+            activity.startActivity(Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds.toInt())
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, what)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true))
+            return "I asked your clock app to remind you in $amount ${unit}s."
+        }
+        return "Say, for example: remind me to call mum in 10 minutes."
+    }
+
+    private fun textContact(said: String): String? {
+        val m = Regex("(?:send (?:a )?(?:message|text|sms) to|text) (.+?)(?: (?:saying|that) (.+))?").matchEntire(said) ?: return null
+        val wanted = m.groupValues[1].removePrefix("my ")
+        if (activity.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            conversation = false
+            activity.requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 2)
+            return "Please allow contacts, then ask me again."
+        }
+        val phone = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val found = LinkedHashMap<String, String>()
+        activity.contentResolver.query(phone, arrayOf(
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val name = it.getString(0) ?: continue
+                val number = it.getString(1) ?: continue
+                if (name.contains(wanted, true)) found.putIfAbsent(name, number)
+            }
+        }
+        val names = found.keys.filter { it.equals(wanted, true) }.ifEmpty { found.keys.toList() }
+        if (names.isEmpty()) return "I couldn't find $wanted in your contacts."
+        if (names.size > 1) return "I found ${names.take(4).joinToString(", ")}. Say the full name."
+        conversation = false
+        activity.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", found.getValue(names[0]), null))
+            .putExtra("sms_body", m.groupValues[2]))
+        return "Your message to ${names[0]} is ready. Tap send."
+    }
+
     private fun messageCommand(said: String): String? {
+        reminder(said)?.let { return it }
+        textContact(said)?.let { return it }
+        if (Regex("(?:read|check)(?: me)?(?: my)? notifications").matches(said)) {
+            val service = MessageService.instance ?: return "Turn on notification access for me first."
+            return service.current().joinToString(". ").ifEmpty { "You have no notifications." }
+        }
         call(said)?.let { return it }
         if (Regex("(?:read|check)(?: me)?(?: my)?(?: new)? messages|(?:any )?new messages").matches(said)) {
             if (Inbox.messages.isEmpty()) return "I have no new messages. Check that notification access is on."
