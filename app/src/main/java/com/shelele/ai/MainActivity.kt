@@ -7,7 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -100,9 +104,15 @@ fun SheleleDashboard(a: Assistant) {
         if (it) a.startConversation()
         else a.fail("Microphone denied. Allow it in phone Settings > Apps > Shelele AI > Permissions.")
     }
+    val toggle: () -> Unit = {
+        if (a.mode != Mode.IDLE) a.stop()
+        else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED) a.startConversation()
+        else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
     LaunchedEffect(a.chat.size) { if (a.chat.isNotEmpty()) list.animateScrollToItem(a.chat.size - 1) }
 
-    Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding().padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1A1145), Background))).safeDrawingPadding().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("SHELELE", color = Cyan, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
@@ -115,12 +125,7 @@ fun SheleleDashboard(a: Assistant) {
             if (context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
                 a.fail("Unlock your phone first.") else control = true
         }) { Text("Voice, charger & permissions") }
-        Box(Modifier.size(72.dp).align(Alignment.CenterHorizontally)
-            .background(if (a.mode == Mode.IDLE) SurfaceDark else Cyan, CircleShape),
-            contentAlignment = Alignment.Center) {
-            Text("S", color = if (a.mode == Mode.IDLE) Cyan else Background,
-                fontSize = 38.sp, fontWeight = FontWeight.Bold)
-        }
+        Orb(a.mode, Modifier.align(Alignment.CenterHorizontally), toggle)
         Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
@@ -168,12 +173,7 @@ fun SheleleDashboard(a: Assistant) {
                 }) { Icon(Icons.Default.Send, "Send", tint = Cyan) }
             })
         Spacer(Modifier.height(10.dp))
-        Button(onClick = {
-            if (a.mode != Mode.IDLE) a.stop()
-            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED) a.startConversation()
-            else askMic.launch(Manifest.permission.RECORD_AUDIO)
-        }, modifier = Modifier.fillMaxWidth(),
+        Button(onClick = toggle, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Background)) {
             Icon(if (a.mode == Mode.IDLE) Icons.Default.Mic else Icons.Default.Stop, null)
             Spacer(Modifier.width(8.dp))
@@ -244,5 +244,18 @@ fun SheleleDashboard(a: Assistant) {
                 }
             },
             confirmButton = { TextButton(onClick = { a.save(url, token); settings = false }) { Text("Save and test") } })
+    }
+}
+
+/** Glowing orb that pulses faster while Shelele is busy. Tap to talk or stop. */
+@Composable
+private fun Orb(mode: Mode, modifier: Modifier, tap: () -> Unit) {
+    val pulse = rememberInfiniteTransition(label = "orb")
+    val size by pulse.animateFloat(0.8f, 1f,
+        infiniteRepeatable(tween(if (mode == Mode.IDLE) 2200 else 600), RepeatMode.Reverse), label = "size")
+    Canvas(modifier.size(110.dp).clickable(onClick = tap)) {
+        val r = this.size.minDimension / 2 * size
+        drawCircle(Brush.radialGradient(listOf(Color(0x808B5CF6), Color.Transparent), radius = r), r)
+        drawCircle(Brush.linearGradient(listOf(Cyan, Color(0xFF8B5CF6))), r * 0.6f)
     }
 }

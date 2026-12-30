@@ -95,6 +95,16 @@ class WakeService : Service(), RecognitionListener {
     private var recognizer: Recognizer? = null
     private var loading = false
     private val resume = Runnable { listen() }
+    private var heardText = ""
+    private var pending = false
+    private val decide = Runnable { act() }
+    // Restarts the microphone if something else stopped it.
+    private val watch: Runnable = object : Runnable {
+        override fun run() {
+            if (!paused && speech == null) listen()
+            main.postDelayed(this, 15_000)
+        }
+    }
 
     // Sleeps the microphone when the screen is off, unless charging or the user chose otherwise.
     private val power = object : BroadcastReceiver() {
@@ -126,6 +136,7 @@ class WakeService : Service(), RecognitionListener {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Shelele is listening for \"Shelton\"")
             .setOngoing(true)
+            .setContentIntent(openApp())
             .build()
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= 30) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -133,6 +144,12 @@ class WakeService : Service(), RecognitionListener {
         }
         if (started.isFailure) {
             status = "could not start: open the app again"
+            runCatching {
+                getSystemService(NotificationManager::class.java).notify(2, Notification.Builder(this, "wake")
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle("Tap to start Shelele listening")
+                    .setContentIntent(openApp()).setAutoCancel(true).build())
+            }
             stopSelf()
         } else if (model == null && !loading) {
             loading = true
@@ -141,8 +158,13 @@ class WakeService : Service(), RecognitionListener {
                 { loaded -> model = loaded; loading = false; update() },
                 { e -> loading = false; status = "model failed: ${e.message}" })
         }
-        return START_NOT_STICKY
+        main.removeCallbacks(watch)
+        if (started.isSuccess) main.postDelayed(watch, 15_000)
+        return START_STICKY
     }
+
+    private fun openApp() = android.app.PendingIntent.getActivity(this, 0,
+        Intent(this, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
 
     private fun update() {
         main.removeCallbacks(resume)
@@ -157,7 +179,8 @@ class WakeService : Service(), RecognitionListener {
         if (paused || speech != null || instance !== this) return
         if (!mayListen()) { status = "sleeping (screen off)"; return }
         runCatching {
-            val r = Recognizer(m, 16000f, "[\"shelton\", \"hey shelton\", \"[unk]\"]")
+            val r = Recognizer(m, 16000f, "[\"shelton\", \"hey shelton\", \"shelton close\", \"hey shelton close\", " +
+                "\"shelton go home\", \"hey shelton go home\", \"close\", \"go home\", \"[unk]\"]")
             recognizer = r
             val service = SpeechService(r, 16000f)
             speech = service
@@ -167,6 +190,8 @@ class WakeService : Service(), RecognitionListener {
     }
 
     private fun release() {
+        pending = false
+        main.removeCallbacks(decide)
         speech?.stop()
         speech?.shutdown()
         speech = null
@@ -183,16 +208,35 @@ class WakeService : Service(), RecognitionListener {
         if (speech == null) return
         val heard = runCatching { JSONObject(hypothesis ?: "{}").optString(key) }.getOrDefault("")
         val strict = getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("strict", false)
-        if (paused || !heard.contains(if (strict) "hey shelton" else "shelton")) return
+        if (paused) return
+        if (pending) {
+            if (heard.isNotBlank()) heardText = heard
+            if (isHome(heardText)) act()
+            return
+        }
+        if (!heard.contains(if (strict) "hey shelton" else "shelton")) return
+        pending = true
+        heardText = heard
+        // Wait a moment in case "close ..." follows the name.
+        main.postDelayed(decide, if (isHome(heard)) 0L else 800L)
+    }
+
+    private fun isHome(text: String) = text.contains("close") || text.contains("go home")
+
+    private fun act() {
+        if (!pending) return
+        val home = isHome(heardText)
         release()
-        // Opening from the background needs "Display over other apps".
+        // Both of these need "Display over other apps" when another app is on screen.
         runCatching {
-            startActivity(Intent(this, MainActivity::class.java)
+            startActivity(if (home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            else Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra("wake", true))
         }
         // If the app did not open, start listening again.
-        main.postDelayed(resume, 5000)
+        main.postDelayed(resume, if (home) 1500L else 5000L)
     }
 
     override fun onPartialResult(hypothesis: String?) { detect(hypothesis, "partial") }
@@ -208,6 +252,7 @@ class WakeService : Service(), RecognitionListener {
         instance = null
         runCatching { unregisterReceiver(power) }
         main.removeCallbacks(resume)
+        main.removeCallbacks(watch)
         release()
         model?.close()
         model = null

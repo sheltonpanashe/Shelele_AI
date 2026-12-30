@@ -55,16 +55,19 @@ class Assistant(private val activity: ComponentActivity) {
         if (pendingWake) { pendingWake = false; wake() }
     }
 
-    /** Called after the wake word: greet, then listen. */
+    /** Called after the wake word: listen straight away. */
     fun wake() {
         if (!ttsReady) { pendingWake = true; return }
         stop()
         conversation = true
-        applyVoice()
-        reply("Yes?")
+        mode = Mode.LISTENING
+        val id = turn
+        android.os.Handler(android.os.Looper.getMainLooper())
+            .postDelayed({ if (id == turn) listen() }, 250)
     }
 
     private fun applyVoice() {
+        tts.setSpeechRate(1.15f)
         val name = prefs.getString("voice", "")
         runCatching { tts.voices?.firstOrNull { it.name == name }?.let { tts.voice = it } }
     }
