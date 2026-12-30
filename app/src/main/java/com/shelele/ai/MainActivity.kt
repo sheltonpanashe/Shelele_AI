@@ -138,6 +138,8 @@ fun SheleleDashboard(a: Assistant) {
         var auto by remember { mutableStateOf(a.autoReply) }
         var allowed by remember { mutableStateOf(a.allowed) }
         var note by remember { mutableStateOf(a.note) }
+        var style by remember { mutableStateOf(a.style) }
+        var mark by remember { mutableStateOf(a.mark) }
         var apps by remember { mutableStateOf(a.apps.split(",").toSet()) }
         AlertDialog(onDismissRequest = { messages = false },
             title = { Text("Messages") },
@@ -153,6 +155,7 @@ fun SheleleDashboard(a: Assistant) {
                     }
                     Text("Auto reply in:")
                     listOf("whatsapp" to "WhatsApp", "sms" to "Messages (SMS)", "messenger" to "Messenger",
+                        "facebook" to "Facebook", "facebooklite" to "Facebook Lite",
                         "telegram" to "Telegram", "instagram" to "Instagram").forEach { (key, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(key in apps, { on -> apps = if (on) apps + key else apps - key })
@@ -161,12 +164,18 @@ fun SheleleDashboard(a: Assistant) {
                     }
                     OutlinedTextField(allowed, { allowed = it },
                         label = { Text("Reply to (names, commas, or all)") })
-                    OutlinedTextField(note, { note = it }, label = { Text("What to tell them") })
+                    OutlinedTextField(note, { note = it }, label = { Text("My situation (e.g. at work)") })
+                    OutlinedTextField(style, { style = it },
+                        label = { Text("Examples of how I text") }, minLines = 3)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(mark, { mark = it })
+                        Text("Mark replies as (Auto-reply)")
+                    }
                     Text("Messages you auto-reply to are sent to your AI server.", fontSize = 12.sp)
                 }
             },
             confirmButton = { TextButton(onClick = {
-                a.autoReply = auto; a.allowed = allowed; a.note = note; a.apps = apps.joinToString(","); messages = false
+                a.autoReply = auto; a.allowed = allowed; a.note = note; a.style = style; a.mark = mark; a.apps = apps.joinToString(","); messages = false
             }) { Text("Save") } })
     }
 

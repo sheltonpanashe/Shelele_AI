@@ -268,6 +268,12 @@ class Assistant(private val activity: ComponentActivity) {
     var apps
         get() = prefs.getString("apps", "whatsapp,sms").orEmpty()
         set(value) { prefs.edit().putString("apps", value).apply() }
+    var style
+        get() = prefs.getString("style", "").orEmpty()
+        set(value) { prefs.edit().putString("style", value).apply() }
+    var mark
+        get() = prefs.getBoolean("mark", false)
+        set(value) { prefs.edit().putBoolean("mark", value).apply() }
     var note
         get() = prefs.getString("note", "").orEmpty()
         set(value) { prefs.edit().putString("note", value).apply() }
