@@ -212,6 +212,7 @@ class Assistant(private val activity: ComponentActivity) {
 
     /** Returns an answer for phone commands, or null to ask the online AI. */
     private fun offline(said: String): String? {
+        messageCommand(said)?.let { return it }
         if (said in listOf("what time is it", "what is the time", "what's the time", "time"))
             return "It's " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
         if (said in listOf("what is the date", "what's the date", "what day is it", "date"))
@@ -255,6 +256,46 @@ class Assistant(private val activity: ComponentActivity) {
             return open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")), "the dialler")
         }
         if (said == "help") return "Try: what time is it, battery, torch on, open WhatsApp, or dial a number."
+        return null
+    }
+
+    var autoReply
+        get() = prefs.getBoolean("auto", false)
+        set(value) { prefs.edit().putBoolean("auto", value).apply() }
+    var allowed
+        get() = prefs.getString("allowed", "").orEmpty()
+        set(value) { prefs.edit().putString("allowed", value).apply() }
+    var note
+        get() = prefs.getString("note", "").orEmpty()
+        set(value) { prefs.edit().putString("note", value).apply() }
+
+    private fun messageCommand(said: String): String? {
+        if (Regex("(?:read|check)(?: me)?(?: my)?(?: new)? messages|(?:any )?new messages").matches(said)) {
+            if (Inbox.messages.isEmpty()) return "I have no new messages. Check that notification access is on."
+            return Inbox.messages.takeLast(5).joinToString(". ") { "${it.sender} says: ${it.text}" }
+        }
+        if (Regex("(?:turn |switch )?(?:on auto[ -]?reply|auto[ -]?reply on)").matches(said)) {
+            autoReply = true
+            return "Auto reply is on for the contacts you allowed."
+        }
+        if (Regex("(?:turn |switch )?(?:off auto[ -]?reply|auto[ -]?reply off)|stop auto[ -]?reply(?:ing)?").matches(said)) {
+            autoReply = false
+            return "Auto reply is off."
+        }
+        Regex("reply to (.+?) (?:saying|that) (.+)").matchEntire(said)?.let {
+            val (name, text) = it.destructured
+            val m = Inbox.find(name) ?: return "I have no recent message from $name."
+            return if (Inbox.reply(activity, m, text)) "Sent to ${m.sender}." else "I couldn't reply in that app."
+        }
+        Regex("open (?:the )?(?:chat|conversation|message)s? (?:with|from) (.+)").matchEntire(said)?.let {
+            val m = Inbox.find(it.groupValues[1]) ?: return "I have no recent message from them."
+            conversation = false
+            return if (Inbox.open(m)) "Opening ${m.sender}." else "I couldn't open that chat."
+        }
+        if (said == "open messages" || said == "open my messages")
+            return open(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING), "messages")
+        if (said in listOf("open calls", "open phone", "open dialer", "open dialler"))
+            return open(Intent(Intent.ACTION_DIAL), "the dialler")
         return null
     }
 

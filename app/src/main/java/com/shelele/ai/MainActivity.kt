@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
 fun SheleleDashboard(a: Assistant) {
     var message by remember { mutableStateOf("") }
     var settings by remember { mutableStateOf(false) }
+    var messages by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -77,6 +78,7 @@ fun SheleleDashboard(a: Assistant) {
                 Text("SHELELE", color = Cyan, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 Text("YOUR PERSONAL AI ASSISTANT", color = Color.LightGray, fontSize = 11.sp, letterSpacing = 2.sp)
             }
+            TextButton(onClick = { messages = true }) { Text("Messages") }
             TextButton(onClick = { settings = true }) { Text("Settings") }
         }
         Spacer(Modifier.height(12.dp))
@@ -128,6 +130,33 @@ fun SheleleDashboard(a: Assistant) {
             Spacer(Modifier.width(8.dp))
             Text(if (a.mode == Mode.IDLE) "ACTIVATE SHELELE" else "STOP")
         }
+    }
+
+    if (messages) {
+        var auto by remember { mutableStateOf(a.autoReply) }
+        var allowed by remember { mutableStateOf(a.allowed) }
+        var note by remember { mutableStateOf(a.note) }
+        AlertDialog(onDismissRequest = { messages = false },
+            title = { Text("Messages") },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }) { Text("1. Allow notification access") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto reply", Modifier.weight(1f))
+                        Switch(auto, { auto = it })
+                    }
+                    OutlinedTextField(allowed, { allowed = it },
+                        label = { Text("Reply to (names, commas, or all)") })
+                    OutlinedTextField(note, { note = it }, label = { Text("What to tell them") })
+                    Text("Messages you auto-reply to are sent to your AI server.", fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                a.autoReply = auto; a.allowed = allowed; a.note = note; messages = false
+            }) { Text("Save") } })
     }
 
     if (settings) {
