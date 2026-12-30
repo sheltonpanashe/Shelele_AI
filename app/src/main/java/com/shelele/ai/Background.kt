@@ -149,7 +149,7 @@ class WakeService : Service(), RecognitionListener {
         if (paused || !mayListen()) {
             release()
             if (!paused) status = "sleeping (screen off)"
-        } else main.postDelayed(resume, 700)
+        } else main.postDelayed(resume, 200)
     }
 
     private fun listen() {
@@ -176,7 +176,12 @@ class WakeService : Service(), RecognitionListener {
     }
 
     override fun onResult(hypothesis: String?) {
-        val heard = runCatching { JSONObject(hypothesis ?: "{}").optString("text") }.getOrDefault("")
+        detect(hypothesis, "text")
+    }
+
+    private fun detect(hypothesis: String?, key: String) {
+        if (speech == null) return
+        val heard = runCatching { JSONObject(hypothesis ?: "{}").optString(key) }.getOrDefault("")
         val strict = getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("strict", false)
         if (paused || !heard.contains(if (strict) "hey shelton" else "shelton")) return
         release()
@@ -190,7 +195,7 @@ class WakeService : Service(), RecognitionListener {
         main.postDelayed(resume, 5000)
     }
 
-    override fun onPartialResult(hypothesis: String?) {}
+    override fun onPartialResult(hypothesis: String?) { detect(hypothesis, "partial") }
     override fun onFinalResult(hypothesis: String?) {}
     override fun onTimeout() {}
     override fun onError(exception: Exception?) {

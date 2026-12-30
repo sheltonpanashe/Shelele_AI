@@ -61,7 +61,7 @@ class Assistant(private val activity: ComponentActivity) {
         stop()
         conversation = true
         applyVoice()
-        reply("Hi, how can I help?")
+        reply("Yes?")
     }
 
     private fun applyVoice() {
@@ -259,6 +259,14 @@ class Assistant(private val activity: ComponentActivity) {
                 .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
                 .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
                 .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true), "your alarm")
+        }
+        if (Regex("(?:(?:hi|hello|hey)(?: there| shelton| shelele)?|shelton)").matches(said))
+            return "Hi, how can I help?"
+        if (Regex("(?:(?:can|could) you )?(?:please )?(?:(?:close|exit|minimi[sz]e)(?: \\S+){0,3}|go (?:to (?:the )?)?home(?: screen)?)").matches(said)) {
+            conversation = false
+            activity.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return "Done."
         }
         messageCommand(said)?.let { return it }
         if (said in listOf("what time is it", "what is the time", "what's the time", "time"))
