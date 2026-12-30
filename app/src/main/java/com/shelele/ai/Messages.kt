@@ -70,6 +70,11 @@ class MessageService : NotificationListenerService() {
         val prefs = getSharedPreferences("shelele", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("auto", false) || action == null) return
         if (x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)) return
+        // WhatsApp ids: @g.us = group, @newsletter = channel, @broadcast = broadcast or status.
+        val chatId = "${sbn.tag} ${if (Build.VERSION.SDK_INT >= 26) n.shortcutId else null}"
+        if (listOf("@g.us", "@newsletter", "@broadcast").any { it in chatId }) return
+        // Group titles appear as a conversation title or as "Group: Person".
+        if (x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null || ": " in sender) return
         val app = when (sbn.packageName) {
             "com.whatsapp", "com.whatsapp.w4b" -> "whatsapp"
             "com.facebook.orca", "com.facebook.mlite" -> "messenger"
