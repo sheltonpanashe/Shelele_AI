@@ -96,6 +96,26 @@ class WakeService : Service(), RecognitionListener {
     private var loading = false
     private val resume = Runnable { listen() }
 
+    // Sleeps the microphone when the screen is off, unless charging or the user chose otherwise.
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) = update()
+    }
+
+    private fun mayListen(): Boolean =
+        getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("screenOff", false) ||
+            getSystemService(android.os.PowerManager::class.java).isInteractive ||
+            getSystemService(android.os.BatteryManager::class.java).isCharging
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(power, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(android.os.BatteryManager.ACTION_CHARGING)
+            addAction(android.os.BatteryManager.ACTION_DISCHARGING)
+        })
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -126,12 +146,16 @@ class WakeService : Service(), RecognitionListener {
 
     private fun update() {
         main.removeCallbacks(resume)
-        if (paused) release() else main.postDelayed(resume, 700)
+        if (paused || !mayListen()) {
+            release()
+            if (!paused) status = "sleeping (screen off)"
+        } else main.postDelayed(resume, 700)
     }
 
     private fun listen() {
         val m = model ?: return
         if (paused || speech != null || instance !== this) return
+        if (!mayListen()) { status = "sleeping (screen off)"; return }
         runCatching {
             val r = Recognizer(m, 16000f, "[\"shelton\", \"hey shelton\", \"[unk]\"]")
             recognizer = r
@@ -177,6 +201,7 @@ class WakeService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         instance = null
+        runCatching { unregisterReceiver(power) }
         main.removeCallbacks(resume)
         release()
         model?.close()

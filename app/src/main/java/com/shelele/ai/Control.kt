@@ -66,6 +66,13 @@ fun ControlDialog(a: Assistant, close: () -> Unit) {
                     strict = it
                     prefs.edit().putBoolean("strict", it).apply()
                 }
+                var screenOff by remember { mutableStateOf(prefs.getBoolean("screenOff", false)) }
+                Toggle("Listen with screen off (uses more battery)", screenOff) {
+                    screenOff = it
+                    prefs.edit().putBoolean("screenOff", it).apply()
+                    WakeService.sync(context)
+                    WakeService.pause(false)
+                }
                 Toggle("Auto reply", auto) { auto = it; a.autoReply = it }
                 Toggle("Charger announcement", charge) {
                     charge = it
