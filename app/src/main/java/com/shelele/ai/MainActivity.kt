@@ -117,11 +117,11 @@ fun SheleleDashboard(a: Assistant) {
             if (context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
                 a.fail("Unlock your phone first.") else control = true
         }) { Text("Voice, charger & permissions") }
-        Box(Modifier.size(100.dp).align(Alignment.CenterHorizontally)
+        Box(Modifier.size(72.dp).align(Alignment.CenterHorizontally)
             .background(if (a.mode == Mode.IDLE) SurfaceDark else Cyan, CircleShape),
             contentAlignment = Alignment.Center) {
             Text("S", color = if (a.mode == Mode.IDLE) Cyan else Background,
-                fontSize = 52.sp, fontWeight = FontWeight.Bold)
+                fontSize = 38.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
@@ -136,6 +136,22 @@ fun SheleleDashboard(a: Assistant) {
                 Text(a.online, color = Color.LightGray, fontSize = 13.sp)
                 Text("Offline commands: say \"help\"", color = Color.LightGray, fontSize = 13.sp)
                 if (a.error.isNotEmpty()) Text(a.error, color = Color(0xFFFF8A80), fontSize = 13.sp)
+            }
+        }
+        val prefs = context.getSharedPreferences("shelele", 0)
+        val locked = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        if (prefs.getBoolean("auto", false) && MessageService.instance == null)
+            Text("⚠ Auto reply needs notification access (Voice, charger & permissions)", color = Color(0xFFFFD180), fontSize = 13.sp)
+        else if (prefs.getBoolean("auto", false) && a.allowed.isBlank())
+            Text("⚠ Nobody to reply to yet: open Messages and add names, or all", color = Color(0xFFFFD180), fontSize = 13.sp)
+        listOf(listOf("🌐 Website" to "open my website", "💬 Messages" to "read messages"),
+            listOf("🔦 Torch on" to "torch on", "🔋 Battery" to "battery")).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (label, command) ->
+                    FilledTonalButton(onClick = {
+                        if (locked && command.contains(Regex("open|read"))) a.fail("Unlock your phone first.") else a.send(command)
+                    }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) { Text(label) }
+                }
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {

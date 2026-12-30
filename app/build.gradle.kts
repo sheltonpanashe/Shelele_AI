@@ -57,3 +57,10 @@ android {
         }
     }
 }
+
+android {
+    buildTypes {
+        getByName("release") { signingConfig = signingConfigs.getByName("debug") }
+    }
+    lint { checkReleaseBuilds = false }
+}

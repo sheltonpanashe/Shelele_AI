@@ -62,6 +62,15 @@ class MessageService : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         if (charger == null) charger = Charger(this).also { it.start() }
+        if (getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("wake", false) && WakeService.status == "off") {
+            val notes = getSystemService(android.app.NotificationManager::class.java)
+            notes.createNotificationChannel(android.app.NotificationChannel("restart", "Restart reminder",
+                android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            runCatching { notes.notify(2, Notification.Builder(this, "restart")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Tap to start Shelele listening")
+                .setContentIntent(open).setAutoCancel(true).build()) }
+        }
     }
 
     override fun onListenerDisconnected() {

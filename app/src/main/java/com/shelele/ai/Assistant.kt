@@ -247,6 +247,19 @@ class Assistant(private val activity: ComponentActivity) {
 
     /** Returns an answer for phone commands, or null to ask the online AI. */
     private fun offline(said: String): String? {
+        if (Regex("(?:(?:can|could) you )?(?:please )?(?:open|go to|visit|show) (?:my |the )?(?:web ?site|rizz doctor(?: web ?site)?)").matches(said))
+            return open(Intent(Intent.ACTION_VIEW, Uri.parse("https://rizz-doctor.rizzdoctorzw.workers.dev/")), "your website")
+        Regex("(?:set (?:an? )?alarm (?:for|at)|wake me (?:up )?at) (\\d{1,2})(?:[: ](\\d{2}))? ?([ap])?\\.?(?:m\\.?)?").matchEntire(said)?.let {
+            var hour = it.groupValues[1].toInt()
+            val minute = it.groupValues[2].toIntOrNull() ?: 0
+            val half = it.groupValues[3]
+            if (half.isNotEmpty()) hour = hour % 12 + if (half == "p") 12 else 0
+            if (hour > 23 || minute > 59) return "That time doesn't look right."
+            return open(Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true), "your alarm")
+        }
         messageCommand(said)?.let { return it }
         if (said in listOf("what time is it", "what is the time", "what's the time", "time"))
             return "It's " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())

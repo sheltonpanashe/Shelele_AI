@@ -96,13 +96,16 @@ fun ControlDialog(a: Assistant, close: () -> Unit) {
                     if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
                     ask.launch(list.toTypedArray())
                 }) { Text(label("Microphone and notifications", granted(Manifest.permission.RECORD_AUDIO) && notify)) }
+                TextButton(onClick = { go(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) }) {
+                    Text("Blocked? Tap here, then ⋮ → Allow restricted settings")
+                }
                 TextButton(onClick = { go(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }) {
                     Text(label("Notification access (replies, charger)", MessageService.instance != null))
                 }
                 TextButton(onClick = { go(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true) }) {
                     Text(label("Display over other apps (wake-up)", Settings.canDrawOverlays(context)))
                 }
-                TextButton(onClick = { go(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }) {
+                TextButton(onClick = { go(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) }) {
                     Text(label("No battery restrictions", context.getSystemService(PowerManager::class.java)
                         .isIgnoringBatteryOptimizations(context.packageName)))
                 }
