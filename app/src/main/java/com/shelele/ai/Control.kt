@@ -106,6 +106,9 @@ fun ControlDialog(a: Assistant, close: () -> Unit) {
                 TextButton(onClick = { go(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) }) {
                     Text("Blocked? Tap here, then ⋮ → Allow restricted settings")
                 }
+                TextButton(onClick = { go(Settings.ACTION_VOICE_INPUT_SETTINGS) }) {
+                    Text("Set Shelele as default digital assistant")
+                }
                 TextButton(onClick = { go(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }) {
                     Text(label("Notification access (replies, charger)", MessageService.instance != null))
                 }

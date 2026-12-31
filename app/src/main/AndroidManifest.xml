@@ -37,6 +37,38 @@
             android:name=".WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone"/>
+
+        <service
+            android:name=".SheleleVoiceInteractionService"
+            android:label="Shelele AI"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction"/>
+        </service>
+
+        <service
+            android:name=".SheleleSessionService"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true"/>
+
+        <service
+            android:name=".SheleleRecognitionService"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/recognition_service"/>
+        </service>
+
         <activity
             android:launchMode="singleTop"
             android:name=".MainActivity"
