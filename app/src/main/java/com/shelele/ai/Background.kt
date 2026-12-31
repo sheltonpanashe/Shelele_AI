@@ -64,7 +64,7 @@ class Charger(private val context: Context) : BroadcastReceiver() {
     }
 }
 
-/** Offline wake word listener. Android only lets it start while the app is on screen. */
+/** Offline Vosk wake-word foreground service. Screen-off listening is user-configurable. */
 class WakeService : Service(), RecognitionListener {
     companion object {
         private var instance: WakeService? = null
@@ -112,7 +112,7 @@ class WakeService : Service(), RecognitionListener {
     }
 
     private fun mayListen(): Boolean =
-        getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("screenOff", false) ||
+        getSharedPreferences("shelele", Context.MODE_PRIVATE).getBoolean("screenOff", true) ||
             getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.os.BatteryManager::class.java).isCharging
 

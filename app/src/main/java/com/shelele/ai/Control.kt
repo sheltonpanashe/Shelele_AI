@@ -66,7 +66,7 @@ fun ControlDialog(a: Assistant, close: () -> Unit) {
                     strict = it
                     prefs.edit().putBoolean("strict", it).apply()
                 }
-                var screenOff by remember { mutableStateOf(prefs.getBoolean("screenOff", false)) }
+                var screenOff by remember { mutableStateOf(prefs.getBoolean("screenOff", true)) }
                 Toggle("Listen with screen off (uses more battery)", screenOff) {
                     screenOff = it
                     prefs.edit().putBoolean("screenOff", it).apply()
